@@ -11,3 +11,5 @@ deploy/backups/
 .DS_Store
 improvements.local.md
 правки.local.md
+# Принты остаются только на локальной машине.
+prints/
