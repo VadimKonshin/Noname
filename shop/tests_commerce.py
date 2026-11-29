@@ -25,6 +25,12 @@ CDEK_SETTINGS = {
     'CDEK_TARIFF_CODE': 136,
     'CDEK_ITEM_WEIGHT_GRAMS': 500,
 }
+YANDEX_SETTINGS = {
+    'YANDEX_DELIVERY_TOKEN': 'shop-yandex-token',
+    'YANDEX_DELIVERY_STATION_ID': 'fbed3aa1-2cc6-4370-ab4d-59c5cc9bb924',
+    'YANDEX_DELIVERY_API_URL': 'https://b2b-authproxy.taxi.yandex.net',
+}
+YANDEX_POINT = '0198602de4a6749aba12e151bdf4caaa'
 
 
 @override_settings(RATELIMIT_ENABLE=False)
@@ -866,6 +872,132 @@ class CommerceTests(TestCase):
         self.assertEqual(third.status_code, 302)
         self.assertEqual(Order.objects.get().delivery_price, Decimal('510.00'))
 
+    def test_yandex_without_keys_keeps_the_fixed_price(self):
+        method = DeliveryMethod.objects.get(code=DeliveryMethod.YANDEX, is_active=True)
+        self.client.force_login(self.member)
+        self._add()
+        self._choose_delivery(method)
+        self.client.get(reverse('checkout'))
+        with patch('shop.yandex.urllib.request.build_opener') as opener:
+            result = self.client.post(reverse('checkout'), self._checkout_payload(method=method))
+        opener.assert_not_called()
+        self.assertEqual(result.status_code, 302)
+        order = Order.objects.get()
+        self.assertEqual(order.delivery_price, Decimal('390.00'))
+        self.assertEqual(order.delivery_name, 'Яндекс Доставка')
+        self.assertEqual(order.delivery_point_code, '')
+
+    def test_brand_switch_hides_yandex(self):
+        method = DeliveryMethod.objects.get(code=DeliveryMethod.YANDEX, is_active=True)
+        Brand.objects.filter(pk=self.brand.pk).update(offers_yandex=False)
+        self._add(quantity=1)
+        cart = self.client.get(reverse('cart'))
+        self.assertNotIn(method.pk, [item.pk for item in cart.context['delivery_methods']])
+        response = self._choose_delivery(method)
+        self.assertRedirects(response, reverse('cart'))
+        self.shirt.offers_yandex = False
+        self.shirt.save(update_fields=['offers_yandex'])
+        Brand.objects.filter(pk=self.brand.pk).update(offers_yandex=True)
+        self._choose_delivery(method)
+        self.assertNotIn('noname_delivery_id', self.client.session)
+
+    @override_settings(**YANDEX_SETTINGS)
+    def test_cart_labels_live_yandex_without_a_fixed_total(self):
+        self._add()
+        response = self.client.get(reverse('cart'))
+        self.assertContains(response, 'по городу')
+        self.assertContains(response, 'data-quote-label="ПО ГОРОДУ"')
+        self.assertNotContains(response, 'shop-yandex-token')
+
+    @override_settings(**YANDEX_SETTINGS)
+    def test_yandex_quote_is_stored_and_a_posted_price_is_ignored(self):
+        method = DeliveryMethod.objects.get(code=DeliveryMethod.YANDEX, is_active=True)
+        opener = _YandexOpener(['480.00', '480.00'])
+        with patch('shop.yandex.urllib.request.build_opener', return_value=opener):
+            self.client.force_login(self.member)
+            self._add()
+            self._choose_delivery(method)
+            self.client.get(reverse('checkout'))
+            listed = self.client.post(reverse('checkout'), self._checkout_payload(method=method, price='1', total='1'))
+            self.assertEqual(listed.status_code, 200)
+            self.assertContains(listed, 'На Тверской')
+            self.assertContains(listed, 'Выберите пункт')
+            self.assertEqual(Order.objects.count(), 0)
+            priced = self.client.post(reverse('checkout'), self._checkout_payload(
+                method=method, price='1', total='1', delivery_point=YANDEX_POINT,
+            ))
+            self.assertEqual(priced.status_code, 200)
+            self.assertContains(priced, '480')
+            self.assertNotContains(priced, 'shop-yandex-token')
+            self.assertEqual(Order.objects.count(), 0)
+            saved = self.client.post(reverse('checkout'), self._checkout_payload(
+                method=method, price='1', total='1', delivery_point=YANDEX_POINT,
+            ))
+        self.assertEqual(saved.status_code, 302)
+        order = Order.objects.get()
+        self.assertEqual(order.delivery_price, Decimal('480.00'))
+        self.assertEqual(order.total, Decimal('6480.00'))
+        self.assertEqual(order.delivery_point_code, YANDEX_POINT)
+        self.assertIn('Тверская, 1', order.delivery_point_address)
+        self.assertEqual(order.delivery_eta, '4 дн.')
+        self.assertNotIn('shop-yandex-token', ''.join(opener.bodies))
+        self.assertTrue(all(header == 'Bearer shop-yandex-token' for header in opener.headers))
+        weights = [
+            json.loads(body)['total_weight'] for body in opener.bodies if 'total_weight' in body
+        ]
+        self.assertEqual(weights, [1000, 1000])
+
+    @override_settings(**YANDEX_SETTINGS)
+    def test_yandex_failure_does_not_create_an_order_or_zero_the_price(self):
+        method = DeliveryMethod.objects.get(code=DeliveryMethod.YANDEX, is_active=True)
+        self.client.force_login(self.member)
+        self._add()
+        self._choose_delivery(method)
+        self.client.get(reverse('checkout'))
+        with patch('shop.yandex.urllib.request.build_opener', return_value=_BrokenOpener()):
+            response = self.client.post(reverse('checkout'), self._checkout_payload(method=method))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'не ответила')
+        self.assertEqual(Order.objects.count(), 0)
+        method.refresh_from_db()
+        self.assertEqual(method.price, Decimal('390.00'))
+
+    @override_settings(**{**YANDEX_SETTINGS, 'YANDEX_DELIVERY_API_URL': 'https://evil.example/api'})
+    def test_yandex_token_is_not_sent_to_an_unknown_host(self):
+        method = DeliveryMethod.objects.get(code=DeliveryMethod.YANDEX, is_active=True)
+        self.client.force_login(self.member)
+        self._add()
+        self._choose_delivery(method)
+        self.client.get(reverse('checkout'))
+        with patch('shop.yandex.urllib.request.build_opener') as opener:
+            response = self.client.post(reverse('checkout'), self._checkout_payload(method=method))
+        opener.assert_not_called()
+        self.assertContains(response, 'не ответила')
+        self.assertEqual(Order.objects.count(), 0)
+
+    @override_settings(**YANDEX_SETTINGS)
+    def test_changed_yandex_price_is_shown_again_before_the_order(self):
+        method = DeliveryMethod.objects.get(code=DeliveryMethod.YANDEX, is_active=True)
+        opener = _YandexOpener(['480.00', '510.00', '510.00'])
+        with patch('shop.yandex.urllib.request.build_opener', return_value=opener):
+            self.client.force_login(self.member)
+            self._add()
+            self._choose_delivery(method)
+            self.client.get(reverse('checkout'))
+            self.client.post(reverse('checkout'), self._checkout_payload(method=method))
+            self.client.post(reverse('checkout'), self._checkout_payload(method=method, delivery_point=YANDEX_POINT))
+            changed = self.client.post(reverse('checkout'), self._checkout_payload(
+                method=method, delivery_point=YANDEX_POINT,
+            ))
+            self.assertEqual(changed.status_code, 200)
+            self.assertContains(changed, '510')
+            self.assertEqual(Order.objects.count(), 0)
+            saved = self.client.post(reverse('checkout'), self._checkout_payload(
+                method=method, delivery_point=YANDEX_POINT,
+            ))
+        self.assertEqual(saved.status_code, 302)
+        self.assertEqual(Order.objects.get().delivery_price, Decimal('510.00'))
+
 
 class _Body:
     def __init__(self, payload):
@@ -902,6 +1034,29 @@ class _CdekOpener:
                 'name': 'На Тверской',
                 'location': {'city': 'Москва', 'address': 'Тверская, 1'},
             }])
+        raise AssertionError(request.full_url)
+
+
+class _YandexOpener:
+    def __init__(self, prices):
+        self.prices = list(prices)
+        self.bodies = []
+        self.headers = []
+
+    def open(self, request, timeout):
+        self.headers.append(request.get_header('Authorization'))
+        if request.data:
+            self.bodies.append(request.data.decode())
+        if request.full_url.endswith('/location/detect'):
+            return _Body({'variants': [{'geo_id': 213, 'address': 'Россия, Москва'}]})
+        if request.full_url.endswith('/pickup-points/list'):
+            return _Body({'points': [{
+                'id': YANDEX_POINT,
+                'name': 'На Тверской',
+                'address': {'full_address': 'Москва, Тверская, 1'},
+            }]})
+        if request.full_url.endswith('/pricing-calculator'):
+            return _Body({'pricing_total': f'{self.prices.pop(0)} RUB', 'delivery_days': 4})
         raise AssertionError(request.full_url)
 
 

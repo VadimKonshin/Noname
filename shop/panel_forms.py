@@ -14,7 +14,7 @@ class PanelBrandForm(forms.ModelForm):
         model = Brand
         fields = (
             'name', 'description', 'size_chart',
-            'offers_cdek', 'offers_courier', 'offers_pickup', 'pickup_address',
+            'offers_cdek', 'offers_yandex', 'offers_courier', 'offers_pickup', 'pickup_address',
             'is_active', 'sort_order',
         )
         widgets = {
@@ -35,8 +35,8 @@ class PanelBrandForm(forms.ModelForm):
             needs_address = True
         if needs_address and not address:
             self.add_error('pickup_address', 'Для самовывоза нужен адрес мастерской.')
-        if not cleaned.get('offers_cdek') and not cleaned.get('offers_courier') and not pickup:
-            raise forms.ValidationError('Оставьте хотя бы один способ: СДЭК, курьера или самовывоз.')
+        if not cleaned.get('offers_cdek') and not cleaned.get('offers_yandex') and not cleaned.get('offers_courier') and not pickup:
+            raise forms.ValidationError('Оставьте хотя бы один способ: СДЭК, Яндекс Доставку, курьера или самовывоз.')
         cleaned['pickup_address'] = address
         return cleaned
 

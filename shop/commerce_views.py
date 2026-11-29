@@ -30,6 +30,7 @@ from .commerce import (
     cancel_order_item,
 )
 from .cdek import CdekUnavailable, configured as cdek_configured, parcel_weight, quote_delivery
+from .yandex import YandexUnavailable, configured as yandex_configured, quote_delivery as yandex_quote_delivery
 from .commerce_forms import CheckoutForm, ManagerOrderStatusForm, OrderLookupForm, OrderStatusForm
 from .models import BrandManager, DeliveryMethod, Order, OrderItem, OrderRead, Product, ProductVariant, UserProfile
 from .mail import notify_order_created
@@ -37,6 +38,7 @@ from .telegram import cabinet_context, consume_phone_lookup, issue_bind_token, n
 
 
 CDEK_QUOTE_SESSION = 'cdek_quote'
+YANDEX_QUOTE_SESSION = 'yandex_quote'
 
 
 def _cdek_decision(request, postal_code, pieces, weight, selected_code):
@@ -63,12 +65,41 @@ def _cdek_decision(request, postal_code, pieces, weight, selected_code):
     return quote, match, confirmed
 
 
+def _yandex_decision(request, city, pieces, weight, selected_code):
+    """List points first. The price is for the chosen point, and the next identical quote is stored."""
+    quote = yandex_quote_delivery(city, pieces, weight, point_id=selected_code)
+    match = next((point for point in quote.points if point['code'] == selected_code), None)
+    held = request.session.get(YANDEX_QUOTE_SESSION)
+    held = held if isinstance(held, dict) else {}
+    price = '' if quote.price is None else str(quote.price)
+    same_quote = (
+        held.get('city') == quote.city
+        and held.get('pieces') == quote.pieces
+        and held.get('weight') == quote.weight
+        and held.get('price') == price
+        and price != ''
+    )
+    confirmed = bool(match) and quote.price is not None and same_quote and held.get('point') == match['code']
+    request.session[YANDEX_QUOTE_SESSION] = {
+        'city': quote.city,
+        'pieces': quote.pieces,
+        'weight': quote.weight,
+        'price': price,
+        'point': match['code'] if match else '',
+    }
+    request.session.modified = True
+    return quote, match, confirmed
+
+
 def _checkout_response(request, form, current_cart, method, token, quote=None, selected_point=''):
     live = cdek_configured() and method.code == DeliveryMethod.CDEK
-    if quote is not None:
+    live_yandex = yandex_configured() and method.code == DeliveryMethod.YANDEX
+    priced = quote if live and quote is not None else None
+    yandex_priced = quote if live_yandex and quote is not None else None
+    if quote is not None and getattr(quote, 'price', None) is not None and (live or live_yandex):
         shipping = quote.price
         known = True
-    elif live:
+    elif live or live_yandex:
         shipping = None
         known = False
     else:
@@ -83,7 +114,9 @@ def _checkout_response(request, form, current_cart, method, token, quote=None, s
         'shipping_known': known,
         'checkout_token': token,
         'cdek_live': live,
-        'cdek_quote': quote,
+        'cdek_quote': priced,
+        'yandex_live': live_yandex,
+        'yandex_quote': yandex_priced,
         'selected_point': selected_point,
         'pickup_place': pickup_place(cart_products(current_cart)),
     })
@@ -109,12 +142,14 @@ def cart(request):
     delivery_methods = available_delivery_methods(products) if single_brand else []
     selected = selected_delivery(request, products) if single_brand else None
     live_selected = cdek_configured() and selected is not None and selected.code == DeliveryMethod.CDEK
-    shipping = Decimal('0.00') if live_selected or selected is None else selected.price
+    yandex_selected = yandex_configured() and selected is not None and selected.code == DeliveryMethod.YANDEX
+    shipping = Decimal('0.00') if live_selected or yandex_selected or selected is None else selected.price
     preorder_offer = pop_preorder_offer(request)
     return render(request, 'shop/cart.html', {
         'cart': current, 'delivery_methods': delivery_methods, 'selected_method': selected,
         'grand_total': current['subtotal'] + shipping,
         'cdek_selected_live': live_selected,
+        'yandex_selected_live': yandex_selected,
         'single_brand': single_brand,
         'pickup_place': pickup_place(products) if single_brand else '',
         'preorder_offer': preorder_offer,
@@ -140,6 +175,7 @@ def cart_delivery(request):
         return redirect('cart')
     request.session[DELIVERY_SESSION_KEY] = method.pk
     request.session.pop(CDEK_QUOTE_SESSION, None)
+    request.session.pop(YANDEX_QUOTE_SESSION, None)
     request.session.modified = True
     return redirect('checkout') if request.POST.get('next') == '1' else redirect('cart')
 
@@ -292,9 +328,10 @@ def checkout(request):
     if request.user.is_authenticated:
         initial = {'email': request.user.email, 'full_name': request.user.get_full_name() or request.user.username}
     live_cdek = cdek_configured() and method.code == DeliveryMethod.CDEK
+    live_yandex = yandex_configured() and method.code == DeliveryMethod.YANDEX
     form = CheckoutForm(
         request.POST if request.method == 'POST' else None,
-        initial=initial, delivery_method=method, cdek_live=live_cdek,
+        initial=initial, delivery_method=method, cdek_live=live_cdek, yandex_live=live_yandex,
     )
 
     if request.method == 'POST' and form.is_valid():
@@ -330,6 +367,33 @@ def checkout(request):
                         messages.info(request, f'СДЭК посчитал доставку: {quote.price} ₽. Выберите пункт и отправьте заказ ещё раз.')
                     else:
                         messages.info(request, f'Стоимость СДЭК: {quote.price} ₽. Отправьте заказ ещё раз, чтобы подтвердить пункт.')
+                    return _checkout_response(
+                        request, form, current_cart, method, token,
+                        quote=quote, selected_point=match['code'] if match else '',
+                    )
+            elif live_yandex:
+                selected_code = (request.POST.get('delivery_point') or '').strip()[:64]
+                pieces = sum(line['quantity'] for line in current_cart['lines'])
+                try:
+                    quote, match, confirmed = _yandex_decision(
+                        request, data['city'], pieces, parcel_weight(current_cart['lines']), selected_code,
+                    )
+                except YandexUnavailable:
+                    messages.error(
+                        request,
+                        'Яндекс Доставка не ответила. Заказ не создан, цена не стала нулевой. Можно выбрать другой способ или повторить расчёт.',
+                    )
+                    return _checkout_response(request, form, current_cart, method, token)
+                if not confirmed:
+                    if selected_code and match is None:
+                        messages.error(request, 'Этот пункт выдачи не пришёл от Яндекс Доставки. Выберите пункт из списка.')
+                    elif match is None:
+                        messages.info(request, 'Яндекс Доставка нашла пункты в этом городе. Выберите пункт.')
+                    else:
+                        messages.info(
+                            request,
+                            f'Стоимость Яндекс Доставки: {quote.price} ₽. Отправьте заказ ещё раз, чтобы подтвердить пункт.',
+                        )
                     return _checkout_response(
                         request, form, current_cart, method, token,
                         quote=quote, selected_point=match['code'] if match else '',
@@ -424,6 +488,7 @@ def checkout(request):
             except ValueError as exc:
                 messages.error(request, str(exc))
                 request.session.pop(CDEK_QUOTE_SESSION, None)
+                request.session.pop(YANDEX_QUOTE_SESSION, None)
             else:
                 if not request.user.is_authenticated:
                     previous_ids = request.session.get('guest_order_ids', [])
@@ -432,6 +497,7 @@ def checkout(request):
                 request.session.pop(DELIVERY_SESSION_KEY, None)
                 request.session.pop('checkout_token', None)
                 request.session.pop(CDEK_QUOTE_SESSION, None)
+                request.session.pop(YANDEX_QUOTE_SESSION, None)
                 request.session.modified = True
                 messages.success(request, f'Заказ №{order.public_number} принят. Оплата онлайн не списывалась: мы свяжемся по телефону или почте, чтобы подтвердить его. Сохраните номер.')
                 return redirect(order.get_absolute_url())

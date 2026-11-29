@@ -230,7 +230,7 @@ function openPreorderPlate(plate, {productId, size, quantity, title}) {
       return;
     }
     if (chosen.dataset.methodPrice === 'quote') {
-      shippingEl.textContent = 'ПО ИНДЕКСУ';
+      shippingEl.textContent = chosen.dataset.quoteLabel || 'ПО ИНДЕКСУ';
       totalEl.textContent = money(subtotal) + ' *';
       return;
     }

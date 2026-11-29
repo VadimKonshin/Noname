@@ -53,7 +53,7 @@ def info_page(request, page):
         method.code: method
         for method in DeliveryMethod.objects.filter(
             is_active=True,
-            code__in=(DeliveryMethod.CDEK, DeliveryMethod.COURIER, DeliveryMethod.PICKUP),
+            code__in=(DeliveryMethod.CDEK, DeliveryMethod.YANDEX, DeliveryMethod.COURIER, DeliveryMethod.PICKUP),
         )
     }
     return render(request, 'shop/info_page.html', {'page': page, 'carriers': carriers})
@@ -260,6 +260,8 @@ def receive_line(brand, products):
     ways = []
     if brand.offers_cdek:
         ways.append('СДЭК')
+    if brand.offers_yandex:
+        ways.append('Яндекс Доставка')
     if brand.offers_courier:
         ways.append('курьер')
     address = (brand.pickup_address or '').strip()

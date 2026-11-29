@@ -10,7 +10,7 @@
     {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
     <div class="form-section">
       <h2>01 / Способ</h2>
-      <p class="form-hint">Коды «СДЭК», «Курьер» и «Самовывоз» магазин узнаёт сам. Другой код — отдельный способ со своей ценой. Адрес самовывоза бренда важнее адреса в этой карточке.</p>
+      <p class="form-hint">Коды «СДЭК», «Яндекс Доставка», «Курьер» и «Самовывоз» магазин узнаёт сам. Другой код — отдельный способ со своей ценой. Адрес самовывоза бренда важнее адреса в этой карточке.</p>
       {% for field in form %}
         {% if field.field.widget.input_type == 'checkbox' %}
           <label class="check-field">{{ field }}<span>{{ field.label }}</span></label>

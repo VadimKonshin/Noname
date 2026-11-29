@@ -37,6 +37,9 @@
               <small>
                 {% if selected_method.code == 'pickup' and pickup_place %}
                   Забираешь сам: {{ pickup_place }}
+                {% elif yandex_live %}
+                  Цену назовёт Яндекс Доставка по городу и пункту. В форму её не подставляем.
+                  {% if yandex_quote.eta %}<br>{{ yandex_quote.eta }}{% endif %}
                 {% elif cdek_live %}
                   Цену назовёт СДЭК по индексу. В форму её не подставляем.
                   {% if cdek_quote.eta %}<br>{{ cdek_quote.eta }}{% endif %}
@@ -48,11 +51,17 @@
               </small>
             </div>
             <strong>
-              {% if cdek_quote %}{{ cdek_quote.price|floatformat:0 }} ₽{% elif shipping_known %}{{ shipping_price|floatformat:0 }} ₽{% else %}по индексу{% endif %}
+              {% if cdek_quote %}{{ cdek_quote.price|floatformat:0 }} ₽{% elif yandex_quote.price %}{{ yandex_quote.price|floatformat:0 }} ₽{% elif shipping_known %}{{ shipping_price|floatformat:0 }} ₽{% elif yandex_live %}по городу{% else %}по индексу{% endif %}
             </strong>
             <a href="{% url 'cart' %}">ИЗМЕНИТЬ ↗</a>
           </div>
-          {% if cdek_live %}
+          {% if yandex_live and not yandex_quote %}
+            <p class="form-hint">Укажи город. Пункты выдачи и цену назовёт Яндекс Доставка. В форму цену не подставляем.</p>
+          {% elif yandex_quote and not yandex_quote.price %}
+            <p class="form-hint">Пункты для города {{ yandex_quote.city }}. Выбери один — цену посчитаем для него.</p>
+          {% elif yandex_quote.price %}
+            <p class="form-hint">Цена {{ yandex_quote.price|floatformat:0 }} ₽ пришла от Яндекс Доставки.{% if yandex_quote.eta %} {{ yandex_quote.eta }}{% endif %}</p>
+          {% elif cdek_live %}
             <p class="form-hint">Укажи город и индекс. Вес посылки для расчёта — оценка: в карточке вещи веса нет. После ответа СДЭК выбери пункт выдачи.</p>
           {% elif selected_method.requires_address %}
             <p class="form-hint">Укажи город и адрес или пункт выдачи для выбранной службы.</p>
@@ -61,7 +70,7 @@
             {% if field.name == 'city' or field.name == 'address' or field.name == 'postal_code' %}
               <div class="form-field" {% if not selected_method.requires_address %}hidden{% endif %}>
                 <label for="{{ field.id_for_label }}">
-                  {{ field.label }}{% if cdek_live and field.name != 'address' %} *{% elif selected_method.requires_address and field.name != 'postal_code' %} *{% endif %}
+                  {{ field.label }}{% if yandex_live and field.name == 'city' %} *{% elif cdek_live and field.name != 'address' %} *{% elif selected_method.requires_address and field.name != 'postal_code' %} *{% endif %}
                 </label>
                 {{ field }}
                 {% if field.errors %}<div class="field-error">{{ field.errors }}</div>{% endif %}
@@ -71,6 +80,17 @@
           {% if cdek_quote %}
             <p class="form-hint">Пункты выдачи для индекса {{ cdek_quote.postal_code }}. Цена {{ cdek_quote.price|floatformat:0 }} ₽ пришла от СДЭК.</p>
             {% for point in cdek_quote.points %}
+              <label class="shipping-option">
+                <input type="radio" name="delivery_point" value="{{ point.code }}" {% if selected_point == point.code %}checked{% endif %} required>
+                <span class="shipping-option-mark" aria-hidden="true"></span>
+                <span class="shipping-option-copy">
+                  <strong>{{ point.name }}</strong>
+                  <small>{{ point.address }}</small>
+                </span>
+              </label>
+            {% endfor %}
+          {% elif yandex_quote %}
+            {% for point in yandex_quote.points %}
               <label class="shipping-option">
                 <input type="radio" name="delivery_point" value="{{ point.code }}" {% if selected_point == point.code %}checked{% endif %} required>
                 <span class="shipping-option-mark" aria-hidden="true"></span>
@@ -98,7 +118,7 @@
           Если заказываешь без аккаунта, сохрани номер — страница заказа откроется только в этом браузере.
           <a href="{% url 'info_delivery' %}">Доставка</a> и <a href="{% url 'info_returns' %}">возврат</a>.
         </p>
-        <button type="submit" class="btn btn-dark btn-wide">{% if cdek_live and not cdek_quote %}РАССЧИТАТЬ СДЭК{% else %}ОТПРАВИТЬ ЗАКАЗ{% endif %} <span>↗</span></button>
+        <button type="submit" class="btn btn-dark btn-wide">{% if yandex_live and not yandex_quote %}ПОКАЗАТЬ ПУНКТЫ{% elif yandex_quote and not yandex_quote.price %}ПОСЧИТАТЬ ПУНКТ{% elif cdek_live and not cdek_quote %}РАССЧИТАТЬ СДЭК{% else %}ОТПРАВИТЬ ЗАКАЗ{% endif %} <span>↗</span></button>
       </form>
     </div>
 
@@ -115,7 +135,7 @@
         </div>
       {% endfor %}
       <div class="summary-row"><span>Вещи</span><strong>{{ cart.subtotal|floatformat:0 }} ₽</strong></div>
-      <div class="summary-row"><span>{{ selected_method.name }}</span><strong>{% if cdek_quote %}{{ cdek_quote.price|floatformat:0 }} ₽{% elif shipping_known %}{{ shipping_price|floatformat:0 }} ₽{% else %}по индексу{% endif %}</strong></div>
+      <div class="summary-row"><span>{{ selected_method.name }}</span><strong>{% if cdek_quote %}{{ cdek_quote.price|floatformat:0 }} ₽{% elif yandex_quote.price %}{{ yandex_quote.price|floatformat:0 }} ₽{% elif shipping_known %}{{ shipping_price|floatformat:0 }} ₽{% elif yandex_live %}по городу{% else %}по индексу{% endif %}</strong></div>
       <div class="summary-total"><span>ИТОГО</span><strong>{% if shipping_known %}{{ grand_total|floatformat:0 }} ₽{% else %}{{ cart.subtotal|floatformat:0 }} ₽ *{% endif %}</strong></div>
       <p class="summary-note">Сумму ещё раз посчитаем перед тем, как заказ сохранится.</p>
       <a href="{% url 'cart' %}" class="back-catalog">← Вернуться к корзине</a>

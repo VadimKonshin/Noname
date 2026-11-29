@@ -56,7 +56,7 @@
         {% csrf_token %}
         {% for method in delivery_methods %}
           <label class="shipping-option">
-            <input type="radio" name="delivery_method" value="{{ method.pk }}" data-method-price="{% if cdek_live and method.code == 'cdek' %}quote{% else %}{{ method.price }}{% endif %}" {% if selected_method.pk == method.pk %}checked{% endif %} required>
+            <input type="radio" name="delivery_method" value="{{ method.pk }}" data-method-price="{% if cdek_live and method.code == 'cdek' or yandex_live and method.code == 'yandex' %}quote{% else %}{{ method.price }}{% endif %}" data-quote-label="{% if method.code == 'yandex' %}ПО ГОРОДУ{% else %}ПО ИНДЕКСУ{% endif %}" {% if selected_method.pk == method.pk %}checked{% endif %} required>
             <span class="shipping-option-mark" aria-hidden="true"></span>
             <span class="shipping-option-copy">
               <strong>{{ method.name }}</strong>
@@ -65,6 +65,8 @@
                   Забрать здесь: {{ pickup_place }}
                 {% elif cdek_live and method.code == 'cdek' %}
                   Цену посчитаем по индексу на следующем шаге.
+                {% elif yandex_live and method.code == 'yandex' %}
+                  Цену посчитаем по городу и пункту выдачи на следующем шаге.
                 {% else %}
                   {{ method.description }}
                   {% if method.eta %}<br>{{ method.eta }}{% endif %}
@@ -73,7 +75,7 @@
               </small>
             </span>
             <strong class="shipping-option-price">
-              {% if cdek_live and method.code == 'cdek' %}по индексу{% elif method.price %}{{ method.price|floatformat:0 }} ₽{% else %}БЕСПЛАТНО{% endif %}
+              {% if cdek_live and method.code == 'cdek' %}по индексу{% elif yandex_live and method.code == 'yandex' %}по городу{% elif method.price %}{{ method.price|floatformat:0 }} ₽{% else %}БЕСПЛАТНО{% endif %}
             </strong>
           </label>
         {% empty %}
@@ -83,11 +85,11 @@
           <div class="summary-row"><span>Вещи</span><strong>{{ cart.subtotal|floatformat:0 }} ₽</strong></div>
           <div class="summary-row">
             <span>Доставка</span>
-            <strong data-shipping-preview>{% if cdek_selected_live %}ПО ИНДЕКСУ{% elif selected_method %}{{ selected_method.price|floatformat:0 }} ₽{% else %}НЕ ВЫБРАНА{% endif %}</strong>
+            <strong data-shipping-preview>{% if cdek_selected_live %}ПО ИНДЕКСУ{% elif yandex_selected_live %}ПО ГОРОДУ{% elif selected_method %}{{ selected_method.price|floatformat:0 }} ₽{% else %}НЕ ВЫБРАНА{% endif %}</strong>
           </div>
           <div class="summary-total">
             <span>ИТОГО</span>
-            <strong data-total-preview>{% if cdek_selected_live %}{{ cart.subtotal|floatformat:0 }} ₽ *{% elif selected_method %}{{ grand_total|floatformat:0 }} ₽{% else %}{{ cart.subtotal|floatformat:0 }} ₽ *{% endif %}</strong>
+            <strong data-total-preview>{% if cdek_selected_live or yandex_selected_live %}{{ cart.subtotal|floatformat:0 }} ₽ *{% elif selected_method %}{{ grand_total|floatformat:0 }} ₽{% else %}{{ cart.subtotal|floatformat:0 }} ₽ *{% endif %}</strong>
           </div>
           <small>* Итоговая стоимость рассчитывается после выбора доставки.</small>
         </div>

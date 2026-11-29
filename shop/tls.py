@@ -4,7 +4,11 @@ import ssl
 
 import certifi
 
-OUTBOUND_HOSTS = ('api.cdek.ru', 'api.edu.cdek.ru', 'api.telegram.org')
+OUTBOUND_HOSTS = (
+    'api.cdek.ru', 'api.edu.cdek.ru',
+    'b2b-authproxy.taxi.yandex.net', 'b2b.taxi.tst.yandex.net',
+    'api.telegram.org',
+)
 
 
 def peer_certificate(host, port=443, timeout=5):

@@ -20,6 +20,7 @@ class Brand(models.Model):
     description = models.TextField('О бренде', blank=True)
     size_chart = models.TextField('Таблица размеров', blank=True)
     offers_cdek = models.BooleanField('СДЭК', default=True)
+    offers_yandex = models.BooleanField('Яндекс Доставка', default=True)
     offers_courier = models.BooleanField('Курьер', default=True)
     offers_pickup = models.BooleanField('Самовывоз', default=False)
     pickup_address = models.CharField('Адрес самовывоза', max_length=250, blank=True)
@@ -175,6 +176,7 @@ class Product(models.Model):
         'Вес, г', default=500, validators=[MinValueValidator(100), MaxValueValidator(30000)],
     )
     offers_cdek = models.BooleanField('СДЭК', default=True)
+    offers_yandex = models.BooleanField('Яндекс Доставка', default=True)
     offers_courier = models.BooleanField('Курьер', default=True)
     offers_pickup = models.BooleanField('Самовывоз', default=False)
     price = models.DecimalField('Цена, ₽', max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
@@ -296,11 +298,13 @@ class ProductImage(models.Model):
 
 class DeliveryMethod(models.Model):
     CDEK = 'cdek'
+    YANDEX = 'yandex'
     COURIER = 'courier'
     PICKUP = 'pickup'
     CODE_CHOICES = [
         ('', 'Другой'),
         (CDEK, 'СДЭК'),
+        (YANDEX, 'Яндекс Доставка'),
         (COURIER, 'Курьер'),
         (PICKUP, 'Самовывоз'),
     ]

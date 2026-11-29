@@ -163,4 +163,6 @@ def production_issues(env):
         warnings.append('DJANGO_ORDER_EMAIL: укажите живой ящик администратора.')
     if not _get(env, 'CDEK_CLIENT_ID'):
         warnings.append('CDEK_CLIENT_ID пуст: на витрине останутся фиксированные тарифы.')
+    if not _get(env, 'YANDEX_DELIVERY_TOKEN'):
+        warnings.append('YANDEX_DELIVERY_TOKEN пуст: у Яндекс Доставки останется фиксированный тариф.')
     return errors, warnings

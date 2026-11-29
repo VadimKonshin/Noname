@@ -17,10 +17,11 @@ class CheckoutForm(forms.Form):
     comment = forms.CharField(label='Комментарий к заказу', required=False,
                               widget=forms.Textarea(attrs={'rows': 3}), max_length=2000)
 
-    def __init__(self, *args, delivery_method=None, cdek_live=False, **kwargs):
+    def __init__(self, *args, delivery_method=None, cdek_live=False, yandex_live=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.delivery_method = delivery_method
         self.cdek_live = cdek_live
+        self.yandex_live = yandex_live
 
     def clean_phone(self):
         return clean_contact_phone(self.cleaned_data['phone'])
@@ -35,6 +36,13 @@ class CheckoutForm(forms.Form):
                 data['postal_code'] = postal
             if not (data.get('city') or '').strip():
                 self.add_error('city', 'Укажите город для доставки.')
+            return data
+        if self.yandex_live:
+            city = ' '.join((data.get('city') or '').split())
+            if len(city) < 2:
+                self.add_error('city', 'Укажите город для доставки.')
+            else:
+                data['city'] = city
             return data
         if self.delivery_method and self.delivery_method.requires_address:
             if not data.get('city', '').strip():

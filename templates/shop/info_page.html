@@ -19,6 +19,15 @@
           <b>{% if cdek_live %}по индексу{% else %}{{ carriers.cdek.price|floatformat:0 }} ₽{% endif %}</b>
         </article>
       {% endif %}
+      {% if carriers.yandex %}
+        <article class="delivery-card">
+          <div>
+            <strong>Яндекс Доставка</strong>
+            <small>{% if yandex_live %}Цену посчитаем по городу, когда будешь оформлять. Пункт выбираешь сам.{% else %}До пункта выдачи. {{ carriers.yandex.eta }}{% endif %}</small>
+          </div>
+          <b>{% if yandex_live %}по городу{% else %}{{ carriers.yandex.price|floatformat:0 }} ₽{% endif %}</b>
+        </article>
+      {% endif %}
       {% if carriers.courier %}
         <article class="delivery-card">
           <div>

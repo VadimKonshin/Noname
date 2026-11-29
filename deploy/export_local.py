@@ -11,7 +11,7 @@ sys.path.insert(0, str(DEPLOY))
 from envfile import read_env, sql_ident
 from media_archive import file_sha256, pack
 
-COPY_PREFIXES = ('TELEGRAM_', 'CDEK_', 'DJANGO_EMAIL')
+COPY_PREFIXES = ('TELEGRAM_', 'CDEK_', 'YANDEX_', 'DJANGO_EMAIL')
 COPY_KEYS = {'DJANGO_ORDER_EMAIL', 'DJANGO_SITE_URL', 'DJANGO_DEFAULT_FROM_EMAIL'}
 
 

@@ -47,6 +47,7 @@ def mail_path(body):
 def variant_payload(product=None):
     data = {
         'offers_cdek': 'on',
+        'offers_yandex': 'on',
         'offers_courier': 'on',
         'weight_grams': '500',
     }
@@ -446,6 +447,8 @@ class StoreTests(TestCase):
         delivery = self.client.get(reverse('info_delivery'))
         self.assertContains(delivery, 'Один заказ')
         self.assertContains(delivery, 'Самовывоз')
+        self.assertContains(delivery, 'Яндекс Доставка')
+        self.assertContains(delivery, '390')
         self.assertNotContains(delivery, 'не расчёт')
         self.assertNotContains(self.client.get(reverse('info_contacts')), 'для разработки')
 
@@ -459,13 +462,20 @@ class StoreTests(TestCase):
         self.assertEqual(pickup.price, Decimal('0.00'))
         cdek = DeliveryMethod.objects.get(code=DeliveryMethod.CDEK, is_active=True)
         courier = DeliveryMethod.objects.get(code=DeliveryMethod.COURIER, is_active=True)
+        yandex = DeliveryMethod.objects.get(code=DeliveryMethod.YANDEX, is_active=True)
         self.assertEqual(cdek.name, 'СДЭК')
         self.assertEqual(courier.name, 'Доставка курьером')
+        self.assertEqual(yandex.name, 'Яндекс Доставка')
+        self.assertEqual(yandex.price, Decimal('390.00'))
+        self.assertTrue(yandex.requires_address)
 
     def test_cart_lists_cdek_and_courier_without_pickup(self):
         self.client.post(reverse('cart_add', args=[self.product.slug]), {'size': 'M', 'quantity': 1})
         response = self.client.get(reverse('cart'))
-        self.assertEqual([method.name for method in response.context['delivery_methods']], ['СДЭК', 'Доставка курьером'])
+        self.assertEqual(
+            [method.name for method in response.context['delivery_methods']],
+            ['СДЭК', 'Доставка курьером', 'Яндекс Доставка'],
+        )
         self.assertNotContains(response, 'Самовывоз')
 
     def test_brand_page_lists_its_products(self):
@@ -677,11 +687,13 @@ class BrandAccountTests(TestCase):
         page = self.client.get(reverse('product_create'))
         self.assertContains(page, '03 / Как отдать вещь')
         self.assertContains(page, 'name="offers_cdek"')
+        self.assertContains(page, 'name="offers_yandex"')
         self.assertContains(page, 'name="offers_courier"')
         self.assertContains(page, 'name="offers_pickup"')
         self.assertNotContains(page, 'Добавить адрес самовывоза')
         missing = variant_payload()
         missing.pop('offers_cdek')
+        missing.pop('offers_yandex')
         missing.pop('offers_courier')
         rejected = self.client.post(reverse('product_create'), {
             'title': 'Без службы',
@@ -695,6 +707,7 @@ class BrandAccountTests(TestCase):
         self.assertContains(rejected, 'Отметьте СДЭК')
         only_courier = variant_payload()
         only_courier.pop('offers_cdek')
+        only_courier.pop('offers_yandex')
         saved = self.client.post(reverse('product_create'), {
             'title': 'Только курьер',
             'description': 'Доставка курьером',
@@ -706,9 +719,11 @@ class BrandAccountTests(TestCase):
         product = Product.objects.get(title='Только курьер')
         self.assertRedirects(saved, product.get_absolute_url())
         self.assertFalse(product.offers_cdek)
+        self.assertFalse(product.offers_yandex)
         self.assertTrue(product.offers_courier)
         pickup_only = variant_payload()
         pickup_only.pop('offers_cdek')
+        pickup_only.pop('offers_yandex')
         pickup_only.pop('offers_courier')
         pickup_only['offers_pickup'] = 'on'
         without_address = self.client.post(reverse('product_create'), {
@@ -840,11 +855,13 @@ class BrandAccountTests(TestCase):
             'description': 'Новое описание мастерской',
             'size_chart': 'M — грудь 96–100',
             'offers_cdek': 'on',
+            'offers_yandex': 'on',
             'offers_courier': 'on',
         })
         self.assertRedirects(response, reverse('brand_dashboard'))
         self.brand.refresh_from_db()
         self.assertEqual(self.brand.name, 'FIRST BRAND')
+        self.assertTrue(self.brand.offers_yandex)
         self.assertEqual(self.brand.description, 'Новое описание мастерской')
         self.assertIn('96–100', self.brand.size_chart)
         self.client.force_login(self.customer)

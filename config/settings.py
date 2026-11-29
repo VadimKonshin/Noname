@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 def _env_allowed(key):
     # Same .env lines as deploy/envfile.py. A value already set in the process wins.
-    return key.startswith(('TELEGRAM_', 'DJANGO_', 'CDEK_'))
+    return key.startswith(('TELEGRAM_', 'DJANGO_', 'CDEK_', 'YANDEX_'))
 
 
 def load_env_file(path):
@@ -200,3 +200,11 @@ CDEK_API_URL = os.environ.get('CDEK_API_URL', 'https://api.cdek.ru/v2').strip() 
 CDEK_FROM_POSTAL_CODE = os.environ.get('CDEK_FROM_POSTAL_CODE', '').strip()
 CDEK_TARIFF_CODE = env_int('CDEK_TARIFF_CODE', 136, 9999)
 CDEK_ITEM_WEIGHT_GRAMS = env_int('CDEK_ITEM_WEIGHT_GRAMS', 500, 30000)
+
+# Empty token keeps the fixed Яндекс Доставка tariff. A quote replaces that price only for the order being placed.
+YANDEX_DELIVERY_TOKEN = os.environ.get('YANDEX_DELIVERY_TOKEN', '').strip()
+YANDEX_DELIVERY_STATION_ID = os.environ.get('YANDEX_DELIVERY_STATION_ID', '').strip()
+YANDEX_DELIVERY_API_URL = (
+    os.environ.get('YANDEX_DELIVERY_API_URL', 'https://b2b-authproxy.taxi.yandex.net').strip()
+    or 'https://b2b-authproxy.taxi.yandex.net'
+)
